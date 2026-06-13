@@ -1,0 +1,26 @@
+old
+.cursor
+.github
+.DS_Store
+.idea
+.vscode
+
+# Local model weights, datasets, and training artefacts.
+weights
+checkpoints
+dataset
+outputs
+
+# Python build / cache
+__pycache__
+**/__pycache__
+*.egg-info
+.eggs
+.pytest_cache
+build
+dist
+
+# Heavy media that the README links externally; not tracked in-tree.
+*.wav
+*.mp4
+*.log
