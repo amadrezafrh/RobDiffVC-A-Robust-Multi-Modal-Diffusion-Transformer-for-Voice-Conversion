@@ -1,0 +1,51 @@
+dataset:
+  input_dir: dataset/libritts   # we'll auto-derive .../hubertL9 from this
+
+kmeans:
+  name: hubertL9
+  model_source: fairseq
+  checkpoint_path: "weights/hubert_base_ls960.pt"
+  layer: 9
+  sample_rate: 16000
+  max_train_frames: 2000000  # -1 to use all frames (careful with RAM)
+  n_clusters: 64
+  percent_utts: -1              # use all files (set 0.1 to mimic fairseq quick recipe)
+  l2_normalize: false
+  random_state: 0
+
+  # ---- sklearn MiniBatchKMeans ----
+  batch_size: 30000             # estimator mini-batch (fairseq uses 10000)
+  max_iter: 100                 # used only by .fit()
+  n_init: 20                    # used only by .fit()
+  tol: 0.0
+  max_no_improvement: 100
+  reassignment_ratio: 0.0       # fairseq default
+  compute_labels: false         # exact inertia in .fit() only
+
+  # streaming / partial_fit (sklearn)
+  use_partial_fit: true
+  epochs: 20
+  batch_size_frames: 30000      # keep equal to batch_size for clarity
+  shuffle_each_epoch: true
+  warmup_frames_per_cluster: 50
+  min_rel_improve: 0.00002        # early stop if <0.1% better inertia/frame epoch-to-epoch
+  approx_scan: true             # approximate total frame count via sampling
+  scan_max_files: 200           # smaller sample for tiny dataset
+  scan_seed: 0
+
+  log_every_batches: 10         # training metrics cadence (in updates)
+  metrics_subsample_frames: 5000  # 0 to disable; cheap inertia estimate
+  val_frames: 500000            # fixed reservoir size (optional)
+  val_every_batches: 100        # mid-epoch validation cadence
+  val_patience: 10               # stop mid-epoch after 5 no-improve checks
+
+
+  # IO
+  features_glob: "**/*.npy"
+  save_dir: "weights/kmeans"
+  dry_run: false
+
+hydra:
+  run:
+    dir: .
+  output_subdir: null

@@ -1,0 +1,225 @@
+# configs/your_config.yaml
+dataset:
+  name: libritts
+  raw_dir: dataset/libritts
+  processed_dir: dataset/libritts-split
+  min_length: 10.0  # Minimum length of audio files in seconds
+  max_length: 25.0  # Maximum length of audio files in seconds
+
+  # Preprocessing/audio IO
+  sample_rate: 16000
+  mono: true
+
+  # Prepare expected directory structure and build splits if needed
+  prepare:
+    require_wavs_tree: true            # expect raw_dir/wavs/{train,dev}
+    create_if_missing: true            # create missing dirs if absent
+    subdirs:
+      train: wavs/train
+      dev: wavs/dev
+    move_mode: symlink                 # symlink|copy when building structure
+
+    # Pluggable splitter (random file/speaker or custom)
+    split:
+      impl: random_file                # random_file | random_speaker | custom
+      mode: ratio                      # ratio | sample_count | speaker_count
+      value: 0.95                      # if ratio: 0..1 (train ratio); if count: integer
+      seed: 42
+      params: {}                       # extra kwargs for custom splitter
+
+  # Pluggable length-fixing policy
+  length_fix:
+    impl: concat                       # concat | cut | ignore | custom
+    params:
+      group_by: file                   # auto | speaker | file
+      fallback_group_by: file          # used if speaker info unavailable
+      split_long_audio: true           # split files longer than max_length
+      drop_short_remainders: false      # drop segments shorter than min_length
+      concat_target: random            # random | max | fixed
+      fixed_target_sec: null           # used if concat_target == fixed
+
+  # Preprocessing runtime settings
+  processing:
+    n_process: 8
+    devices: [1]
+
+# Optional ECAPA timbre features for conditioning
+timbre:
+  name: ecapa
+  type: ecapa_tdnn
+
+  # Base ECAPA settings
+  sample_rate: 16000
+  mono: true
+  output_dim: 128
+
+  # KMeans quantization (mirrors semantic.kmeans)
+  clusters_path: "weights/kmeans/ecapa_k512.npy"  # centroids trained on ECAPA 128-d frames
+  n_clusters: 512
+
+  processing:
+    n_process: 1
+    devices: [2]
+
+semantic:
+  name: disc128
+  type: kmeans
+  
+  model_source: fairseq
+  clusters_path: "weights/kmeans/hubertL9_k128.npy"
+  checkpoint_path: "weights/hubert/hubert_base_ls960.pt"
+  layer: 9
+  sample_rate: 16000
+  n_clusters: 128
+  # Processing configuration
+  processing:
+    n_process: 1
+    devices: [2]
+
+# Mel extractor configuration (HiFi-GAN style 16kHz)
+mel:
+  name: vocos
+  type: mel_spectrogram
+  sample_rate: 24000
+  n_fft: 1024
+  win_length: 1024
+  hop_length: 256
+  n_mels: 100
+  f_min: 0.0
+  f_max: 12000.0
+  power: 1.0
+  center: true
+  norm: null
+  mel_scale: htk
+  use_log: true
+  log_clamp_min: 1e-5
+  
+  # Processing configuration
+  processing:
+    n_process: 1
+    devices: [2]
+
+# Training configuration (same as base)
+train_params:
+  n_epochs: 18
+  learning_rate: 7.5e-5        
+  betas: [0.9, 0.999]          
+  eps: 1e-7                    
+  weight_decay: 0.01           
+  batch_size: 2
+  grad_accum_steps: 8
+  log_interval: 500
+  val_interval: 10000
+  checkpoint_interval: 15000
+  warmup_steps: 2000  
+  clamp_weight: 1.0            
+  ema_decay: 0.999
+  device: 1
+  checkpoint_subdir: "v10-libritts"
+  
+  # F5-TTS style training
+  use_f5tts_style: true         
+  frac_lengths_mask: [0.4, 0.6] 
+  
+  # Advanced Training Features
+  batch_size_type: "frame"     
+  frames_threshold: 4000       
+  max_samples: 32              
+
+# --- Optional acoustic fine-tuning block ---
+fine_tune_acoustic:
+  enabled: false
+  n_epochs: 10
+  learning_rate: 1e-5        
+  betas: [0.9, 0.999]
+  eps: 1e-8
+  weight_decay: 0.01
+  batch_size: 2
+  grad_accum_steps: 8
+  log_interval: 10
+  val_interval: 20
+  checkpoint_interval: 100
+  warmup_steps: false          # false -> treated as 0 warmup
+  clamp_weight: 1.0
+  ema_decay: 0.999
+  device: 1
+  checkpoint_subdir: "v9-libritts-ft"
+  
+  # F5-TTS style training
+  use_f5tts_style: true
+  frac_lengths_mask: [0.4, 0.7]
+  
+  # Advanced Training Features (match train_params)
+  batch_size_type: "frame"
+  frames_threshold: 4000
+  max_samples: 32
+
+  # Fine-tune specific extra (allowed): pretrained checkpoint path
+  pretrained_ckpt: checkpoints/v9-libritts/model-700000.pt
+
+model_params:
+  unified_dim: 256
+  hidden_dim: 256
+
+  # Content Embedding Configuration
+  content_embedding_type: "disc"
+  n_clusters: 128
+
+  # CFG parameters
+  audio_drop_prob: 0.15
+  units_drop_prob: 0.25
+  ecapa_drop_prob: 0.10
+  all_null_prob: 0.15
+
+  use_ecapa: true
+  ecapa_discrete: false
+  ecapa_n_clusters: 100
+  ecapa_dim: 128
+  ecapa_out_dim: 128
+
+  diffusion_transformer:
+    mel_dim: 100
+    d_input: 584
+    d_model: 768
+    d_ff: 3072
+    layers: 16
+    heads: 16
+    dropout: 0.1
+    qk_norm: true
+
+
+
+inference:
+  source: "../old/source.wav"
+  prompt: "musk2.wav"
+  output_prefix: "converted"
+  device: "cuda:0"
+  acoustic_checkpoint: "checkpoints/v10-libritts/model-1030000.pt"
+  steps: 64
+  cfg_strength: 2
+  solver: "euler"
+  sway_sampling: 2
+  use_epss: true
+  save_parts: true
+  max_source_seconds: 25  # cap source duration to avoid OOM; increase if GPU allows
+  # Optional: override semantic clustering at inference time
+  semantic_overrides:
+    n_clusters: null
+    clusters_path: null
+  # Multiple unconditional paths for generalized CFG
+  # Each item configures which conditions to drop and its own cfg_strength contribution
+  unconditional_paths:
+    - drop_audio_cond: true
+      drop_units: true
+      drop_ecapa: true
+      cfg_strength: 0.6
+
+    - drop_audio_cond: true
+      drop_units: false
+      drop_ecapa: true
+      cfg_strength: 0.4
+
+hydra:
+  run:
+    dir: .
+  output_subdir: null

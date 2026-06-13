@@ -1,0 +1,50 @@
+# Single-source config for VQ-VAE training on 128-D ECAPA features stored as .npy
+
+dataset:
+  name: libritts
+  raw_dir: dataset/libritts
+  processed_dir: old/dataset/libritts-split/wavs
+
+vqvae:
+  device: 0
+  model:
+    dim_in: 3072           # feature dimension per frame (now large)
+    dim_latent: 512        # latent dimension fed to VQ and decoder (increased)
+    codebook_size: 1024    # number of codes in codebook (increased)
+    ema_decay: 0.99
+    commitment_weight: 0.25
+    diversity_weight: 0.2
+  decoder:
+    type: "conformer"
+    conformer:
+      dim: 512             # match model.dim_latent
+      depth: 4             # deeper decoder for more capacity
+      heads: 8             # more attention heads
+      conv_kernel: 7
+      ff_mult: 4           # larger feedforward
+      dropout: 0.1         # add dropout for regularization
+  optim:
+    lr: 1e-4
+    betas: [0.9, 0.95]
+    weight_decay: 1e-4
+    warmup_steps: 5000
+    max_steps: 400000
+    grad_clip: 1.0
+    batch_size: 16
+    accum_steps: 1
+  data:
+    # Glob wav under processed_dir/train and processed_dir/dev recursively
+    train_glob: ${dataset.processed_dir}/train/**/*.wav
+    dev_glob:   ${dataset.processed_dir}/dev/**/*.wav
+    frame_crop_min: 200      # frames (used to derive min samples for crop)
+    frame_crop_max: 1000
+    num_workers: 8
+    pin_memory: true
+  logging:
+    log_every: 500
+    eval_every: 5000
+    ckpt_every: 1
+    out_dir: outputs/vqvae
+    wandb: false
+    tqdm: true
+seed: 1337

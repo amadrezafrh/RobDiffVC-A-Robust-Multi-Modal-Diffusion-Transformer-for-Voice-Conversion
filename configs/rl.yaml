@@ -1,0 +1,66 @@
+# RL configuration for dynamic per-step CFG scheduling
+
+rl:
+  data:
+    source: "../old/source.wav"
+    prompt: "musk2.wav"
+
+  sampler:
+    steps: 32
+    solver: "euler"      # euler | midpoint | rk4
+    use_epss: true
+    sway_sampling: 0.9
+    max_seconds: 24        # cap audio duration to limit memory
+
+  unconditional_paths:
+    - drop_audio_cond: true
+      drop_units: false
+      drop_ecapa: false
+      cfg_strength: 0.6
+
+    - drop_audio_cond: false
+      drop_units: false
+      drop_ecapa: true
+      cfg_strength: 0.4
+      
+    - drop_audio_cond: false
+      drop_units: true
+      drop_ecapa: false
+      cfg_strength: 0.4
+
+
+  action:
+    # Discrete bins for each path's cfg strength
+    bins: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7,  0.8]
+    max_total: 1.6          # optional cap on sum of strengths per step
+
+  reward:
+    # High emphasis on speaker similarity terms
+    w_prompt_sim: 1000      # + similarity(prompt, result)
+    w_source_sim: 1000       # - similarity(source, result)
+    w_wer: 0              # - WER(source_text, result_text)
+    w_f0: 0               # + F0 correlation (source vs result)
+    # Optional normalizers/clamps
+    clamp_reward_min: -2000
+    clamp_reward_max: 2000
+
+  metrics:
+    use_asr: false          # set true to enable WER via ASR (e.g., Whisper)
+    asr_model: "small.en"
+    use_f0: false           # set true to enable F0 metrics (requires torchcrepe or pyworld)
+
+  train:
+    algo: "ppo"
+    total_timesteps: 2000
+    rollout_steps: 64
+    batch_size: 2
+    seed: 1337
+    device: "cuda:0"           # use CPU for PPO; acoustic model device handled in env
+
+  output:
+    dir: "outputs/rl"
+
+hydra:
+  run:
+    dir: .
+  output_subdir: null 

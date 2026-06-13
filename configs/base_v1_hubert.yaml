@@ -1,0 +1,118 @@
+# Unified configuration for voice conversion pipeline
+# This file contains all module configurations in one place
+
+# Dataset configuration
+dataset:
+  name: libritts                              # Dataset identifier
+  raw_dir: dataset/libritts                   # Raw dataset path
+  processed_dir: dataset/libritts/wavs  # Preprocessed audio path
+
+semantic:
+  name: hubertL9
+  type: raw_hubert
+  
+  # Model configuration
+  model_source: fairseq
+  checkpoint_path: "weights/hubert_base_ls960.pt"
+  layer: 9
+  
+  # Audio processing
+  sample_rate: 16000
+  
+  # Processing configuration
+  processing:
+    n_process: 1
+    devices: [0,1,2]
+
+# Mel extractor configuration
+mel:
+  name: vocos
+  type: mel_spectrogram
+  sample_rate: 24000
+  n_fft: 1024
+  win_length: 1024
+  hop_length: 256
+  n_mels: 100
+  f_min: 0.0
+  f_max: 12000.0
+  power: 1.0
+  center: true
+  norm: null
+  mel_scale: htk
+  use_log: true
+  log_clamp_min: 1e-5
+  processing:
+    n_process: 16
+    devices: [0]
+
+
+# Acoustic model training configuration
+train_params:
+  n_epochs: 10
+  learning_rate: 4.5e-5        # F5-TTS official value
+  betas: [0.9, 0.999]          # Standard AdamW values (F5-TTS default)
+  eps: 1e-8                    # Standard AdamW epsilon
+  weight_decay: 0.01           # Standard transformer regularization (AdamW default)
+  batch_size: 2
+  grad_accum_steps: 8
+  log_interval: 500
+  val_interval: 20000
+  checkpoint_interval: 15000
+  warmup_steps: 2000           # Could increase to 20000 for better stability
+  clamp_weight: 1.0            # F5-TTS official value (was 50!)
+  ema_decay: 0.999
+  checkpoint_subdir: "acoustic-v5-{ds_name}"
+  
+  # DDP Configuration
+  backend: nccl
+  master_address: localhost
+  port: "29504"
+  
+  # F5-TTS style training
+  use_f5tts_style: true         # true = single audio + random masking, false = prompt+source pairs
+  frac_lengths_mask: [0.4, 0.7] # Range for random masking fraction (F5-TTS default)
+  
+  # Advanced Training Features
+  batch_size_type: "frame"     # "sample" = fixed samples/batch, "frame" = dynamic by frame count
+  frames_threshold: 4000        # Max frames per batch for dynamic batching
+  max_samples: 32              # Max samples per batch for dynamic batching
+
+# Acoustic model architecture configuration
+model_params:
+  unified_dim: 256  # was 512, working from the analysis
+  hidden_dim: 256  # Hidden dimension for units upsampler (F5-TTS default)
+  
+  # Content Embedding Configuration
+  content_embedding_type: "disc"  # "cont" = continuous HuBERT features, "disc" = discrete tokens
+  n_clusters: 100                 # Number of k-means clusters (100, 200, or None for continuous)
+  # When discrete: padding token = n_clusters (100 → pad=100, 200 → pad=200)
+
+  # ECAPA feature configuration
+  use_ecapa: true               # Enable ECAPA feature conditioning
+  ecapa_discrete: false         # true = ECAPA stored as token ids [B, T], false = continuous [B, T, 128]
+  ecapa_n_clusters: 100         # required if ecapa_discrete=true
+  ecapa_dim: 128                # input ECAPA dim if continuous; will be projected to ecapa_out_dim
+  ecapa_out_dim: 128            # ECAPA embedding dim after projection/downsampling
+  ecapa_drop_prob: 0.2          # probability to drop ECAPA conditioning (CFG)
+  
+  # CFG (Classifier-Free Guidance) parameters
+  audio_drop_prob: 0.2     # F5-TTS: Drop audio conditioning probability
+  units_drop_prob: 0.15     # F5-TTS: Drop text/units conditioning probability
+  
+  # Compatibility with existing training code
+  speaker_embed_params:
+    n_coarse: 2  # For compatibility with existing dataset loading
+
+  diffusion_transformer:
+    mel_dim: 100
+    # d_input = units_dim (unified_dim) + mel_dim (masked) + mel_dim (noisy) + ecapa_out_dim(optional)
+    #         = 256 + 100 + 100 (+ ecapa_out_dim) => e.g. 456 or 584
+    d_input: 584
+    d_model: 768
+    d_ff: 3072
+    layers: 16 # Increased layers for the unified model
+    heads: 16
+    dropout: 0.1
+    
+    # Training stability improvements
+    qk_norm: true  # Enable QK normalization with RMSNorm for training stability
